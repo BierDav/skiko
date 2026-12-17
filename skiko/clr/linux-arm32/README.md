@@ -42,3 +42,14 @@ CMAKE_ARGS="-DCMAKE_TOOLCHAIN_FILE=$PWD/skiko/clr/linux-arm32/toolchain.cmake -D
   feature `http://tizen.org/feature/opengles.version.3_0`). Skia's GLES backend works with either
   version. The host creates the EGL context on its Wayland surface and passes `eglGetProcAddress` to
   `org_jetbrains_skiko_clr_GLInterface_makeAssembled`.
+
+## Build status (david-tp, 2026-12-17)
+
+- First failure: `build-skia.sh` fetched Skia by the short SHA in `dependencies.skia`
+  (`git fetch --depth 1 origin 5955d74787`), which GitHub refuses:
+  `fatal: couldn't find remote ref 5955d74787`. The script then fell back to a full fetch of
+  JetBrains/skia. Fixed: fetch the tag `refs/tags/m159-5955d74787`
+  (= 5955d747870d37c0aee2aa0b65bbf78a13c88a97) instead.
+- The full-fetch run on david-tp reached `tools/git-sync-deps` at 14:52; it had not reached
+  gn/ninja (the Skia compile) by the wave-2 stop, so the first compile error is still unknown.
+  Log: `david-tp:~/src/kclr/arm32-build.log`.

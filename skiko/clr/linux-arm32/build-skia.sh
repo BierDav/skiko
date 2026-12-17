@@ -25,7 +25,10 @@ if [ ! -d skia/.git ]; then
   git init -q skia
   git -C skia remote add origin https://github.com/JetBrains/skia.git
 fi
-git -C skia fetch -q --depth 1 origin "$COMMIT" || git -C skia fetch -q origin
+# GitHub only serves fetches by ref or full SHA, not by the short SHA in SKIA_VERSION
+# (fatal: couldn't find remote ref 5955d74787). JetBrains/skia tags each Skia as SKIA_VERSION.
+git -C skia fetch -q --depth 1 origin "refs/tags/$SKIA_VERSION:refs/tags/$SKIA_VERSION" \
+  || git -C skia fetch -q origin
 git -C skia -c advice.detachedHead=false checkout -q "$COMMIT"
 cd skia
 
