@@ -130,8 +130,26 @@ foreach(lib IN LISTS SKIA_LIBS)
   endif()
 endforeach()
 
+if(SKIKO_ARCH STREQUAL "arm")
+  # 32-bit ARM Skia (skiko/clr/linux-arm32/build-skia.sh) has extra per-CPU archives (NEON variants
+  # of libwebp/libjpeg etc.); link every remaining one inside the group too.
+  file(GLOB _all_archives "${SKIA_LIB_DIR}/*.a")
+  foreach(a IN LISTS _all_archives)
+    if(NOT a IN_LIST _skia_archives)
+      list(APPEND _skia_archives "${a}")
+    endif()
+  endforeach()
+endif()
+
 if(SKIKO_OS STREQUAL "linux")
-  target_compile_definitions(skiko PRIVATE SK_BUILD_FOR_LINUX _GLIBCXX_USE_CXX11_ABI=0 SK_VULKAN)
+  target_compile_definitions(skiko PRIVATE SK_BUILD_FOR_LINUX _GLIBCXX_USE_CXX11_ABI=0)
+  if(SKIKO_ARCH STREQUAL "arm")
+    # Tizen TVs / embedded Linux: Skia built with GLES + EGL only (no desktop GL, no Vulkan, no X11).
+    set(_gl_libs EGL GLESv2)
+  else()
+    target_compile_definitions(skiko PRIVATE SK_VULKAN)
+    set(_gl_libs GL EGL)
+  endif()
   if(SKIKO_ARCH STREQUAL "arm64")
     target_compile_options(skiko PRIVATE -mno-outline-atomics)
   endif()
@@ -144,9 +162,13 @@ if(SKIKO_OS STREQUAL "linux")
     "-Wl,--gc-sections"
     "-static-libgcc"
   )
+  if(SKIKO_ARCH STREQUAL "arm")
+    # The TV's libstdc++ may be older than the sysroot's; ship our own inside libskiko.so.
+    target_link_options(skiko PRIVATE "-static-libstdc++")
+  endif()
   target_link_libraries(skiko PRIVATE
     "-Wl,--start-group" ${_skia_archives} "-Wl,--end-group"
-    fontconfig GL EGL dl pthread m
+    fontconfig ${_gl_libs} dl pthread m
   )
 elseif(SKIKO_OS STREQUAL "macos")
   target_compile_definitions(skiko PRIVATE SK_BUILD_FOR_MAC SK_SHAPER_CORETEXT_AVAILABLE SK_METAL)
