@@ -31,12 +31,12 @@ rolling prerelease **`ci-clr-native-desktop`** of BierDav/skiko:
 | Asset | Content |
 |---|---|
 | `libskiko-linux-x64.so`, `libskiko-linux-arm64.so`, `libskiko-osx-arm64.dylib` | the library; rename it to `libskiko.so` / `libskiko.dylib` |
-| `skiko-native-runtimes.zip` | `runtimes/<rid>/native/libskiko.*`, ready for a NuGet package |
+| `skiko-native-<rid>.zip` | `runtimes/<rid>/native/libskiko.*`, ready for a NuGet package (unzip all into one dir) |
 | `libskiko-<rid>.exports.txt` | the symbols that library exports |
 | `skiko-symbols.txt` | the required symbol list (`clr/symbols.txt`) |
 
 ```sh
-gh release download ci-clr-native-desktop -R BierDav/skiko -p skiko-native-runtimes.zip
+gh release download ci-clr-native-desktop -R BierDav/skiko -p "skiko-native-*.zip"
 ```
 
 ## Building locally
