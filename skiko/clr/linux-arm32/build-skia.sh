@@ -69,7 +69,8 @@ ARGS=(
 )
 OUT=out/Release-linux-arm
 bin/gn gen "$OUT" --args="${ARGS[*]}"
-"$NINJA" -C "$OUT" skia modules
+# -k 50: report many compile errors in one CI run instead of only the first.
+"$NINJA" -k 50 -C "$OUT" skia modules
 
 # Package the layout skiko's build expects from skia-pack: <dist>/out/Release-linux-arm/*.a plus headers.
 rm -rf "$DIST"

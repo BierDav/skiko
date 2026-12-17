@@ -59,8 +59,23 @@ jobs:
       - name: Build Skia for linux-arm32
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          bash skiko/clr/linux-arm32/build-skia.sh "$RUNNER_TEMP/skia-work" "$SYSROOT" "$SKIA_DIST"
+          set -o pipefail
+          df -h /
+          bash skiko/clr/linux-arm32/build-skia.sh "$RUNNER_TEMP/skia-work" "$SYSROOT" "$SKIA_DIST" 2>&1 | tee skia-build.log
           du -sh "$SKIA_DIST"
+
+      - name: Publish Skia build log on failure (readable without the GitHub API)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          df -h / || true
+          tag=ci-clr-native-arm32
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "CI: libskiko.so linux-arm32 (Tizen TV)" --notes "Rolling build from clr/native-arm32."
+          { grep -nE "FAILED|error:|fatal|No space" skia-build.log | head -200; echo ----; tail -300 skia-build.log; } > skia-build-failure.log || true
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber skia-build-failure.log
 
       - name: Save Skia + sysroot cache
         if: steps.cache.outputs.cache-hit != 'true'
