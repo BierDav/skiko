@@ -1,0 +1,91 @@
+# Builds skiko's C-ABI bindings as plain shared libraries for .NET (P/Invoke) and publishes them as
+# assets of the rolling prerelease ci-<branch with / replaced by -> (e.g. ci-clr-native-desktop).
+# See skiko/clr/README.md.
+name: clr-native
+
+on:
+  push:
+    branches: [clr/native-desktop]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clr-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: x64, runner: ubuntu-latest, rid: linux-x64, ext: so }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, rid: linux-arm64, ext: so }
+          - { os: macos, arch: arm64, runner: macos-14, rid: osx-arm64, ext: dylib }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang ninja-build cmake libfontconfig1-dev libgl-dev libegl-dev
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Install build dependencies (macOS)
+        if: matrix.os == 'macos'
+        run: brew install ninja || true
+      - name: Build libskiko
+        run: OUT_DIR="$PWD/dist/${{ matrix.rid }}" skiko/clr/build.sh ${{ matrix.os }} ${{ matrix.arch }}
+      - name: Linked libraries
+        run: |
+          if [ "${{ matrix.os }}" = linux ]; then ldd dist/*/libskiko.so; readelf -d dist/*/libskiko.so | grep NEEDED; else otool -L dist/*/libskiko.dylib; fi
+          ls -la dist/*/
+      - name: Smoke test (ctypes, like P/Invoke)
+        run: python3 skiko/clr/smoke.py "dist/${{ matrix.rid }}/libskiko.${{ matrix.ext }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libskiko-${{ matrix.rid }}
+          path: dist/${{ matrix.rid }}/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Assemble assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets pkg
+          for d in artifacts/libskiko-*; do
+            rid=${d#artifacts/libskiko-}
+            mkdir -p "pkg/runtimes/$rid/native"
+            for f in "$d"/libskiko.*; do
+              case "$f" in
+                *.exports.txt) cp "$f" "assets/libskiko-$rid.exports.txt" ;;
+                *) ext=${f##*.}; cp "$f" "assets/libskiko-$rid.$ext"; cp "$f" "pkg/runtimes/$rid/native/" ;;
+              esac
+            done
+          done
+          cp skiko/clr/symbols.txt assets/skiko-symbols.txt
+          (cd pkg && zip -qr ../assets/skiko-native-runtimes.zip runtimes)
+          ls -la assets
+      - name: Publish rolling prerelease
+        run: |
+          set -euo pipefail
+          tag="ci-${GITHUB_REF_NAME//\//-}"
+          notes="skiko native libraries for .NET from ${GITHUB_REF_NAME}@${GITHUB_SHA} (run ${GITHUB_RUN_NUMBER}: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). See skiko/clr/README.md."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --prerelease --notes "$notes" --target "$GITHUB_SHA"
+          else
+            gh release create "$tag" --prerelease --title "$tag" --notes "$notes" --target "$GITHUB_SHA"
+          fi
+          git push -f origin "$GITHUB_SHA:refs/tags/$tag" || true
+          gh release upload "$tag" assets/* --clobber
