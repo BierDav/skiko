@@ -124,7 +124,8 @@ Metal on macOS). Then:
    `org_jetbrains_skia_DirectContext__1nMakeGL()`. Then free `iface` with
    `Managed__invokeFinalizer(RefCnt__getFinalizer(), iface)`.
 3. `rt = org_jetbrains_skia_BackendRenderTarget__1nMakeGL(w, h, sampleCnt, stencilBits, fbId, GL_RGBA8)`,
-   then create the surface with `org_jetbrains_skia_Surface__1nMakeFromBackendRenderTarget(ctx, rt, …)`,
+   then create the surface with
+   `org_jetbrains_skia_gpu_ganesh_SurfaceFactory__1nMakeFromBackendRenderTarget(ctx, rt, …)`,
    draw, and call `org_jetbrains_skia_DirectContext__1nFlushAndSubmit`. Swap buffers on the host side.
 
 On macOS, Metal is also compiled in: `DirectContext__1nMakeMetal(device, queue)` and
