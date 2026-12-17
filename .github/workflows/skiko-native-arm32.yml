@@ -7,6 +7,7 @@ name: skiko-native-arm32
 on:
   push:
     branches: [clr/native-arm32]
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
 
 permissions:
