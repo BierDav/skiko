@@ -132,9 +132,6 @@ void SKIKO_ASSERT(bool, const char*);
 #ifdef SKIKO_WASM
 #include <emscripten.h>
 #define SKIKO_EXPORT EMSCRIPTEN_KEEPALIVE extern "C"
-#elif defined(SKIKO_SHARED_LIBRARY)
-// Shared libskiko for the CLR (P/Invoke) build: export the C ABI even with -fvisibility=hidden.
-#define SKIKO_EXPORT extern "C" __attribute__((visibility("default")))
 #else
 #define SKIKO_EXPORT extern "C"
 #endif
