@@ -1,0 +1,109 @@
+# Builds skiko's C-ABI bindings as plain shared libraries for .NET (P/Invoke) and publishes them as
+# assets of the rolling prerelease ci-<branch with / replaced by -> (e.g. ci-clr-native-desktop).
+# See skiko/clr/README.md.
+name: clr-native
+
+on:
+  push:
+    branches: [clr/native-desktop]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clr-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: x64, runner: ubuntu-latest, rid: linux-x64, ext: so }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, rid: linux-arm64, ext: so }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang ninja-build cmake libfontconfig1-dev libgl-dev libegl-dev
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Install build dependencies (macOS)
+        if: matrix.os == 'macos'
+        run: brew install ninja || true
+      - name: Build libskiko
+        run: OUT_DIR="$PWD/dist/${{ matrix.rid }}" skiko/clr/build.sh ${{ matrix.os }} ${{ matrix.arch }}
+      - name: Linked libraries
+        run: |
+          if [ "${{ matrix.os }}" = linux ]; then ldd dist/*/libskiko.so; readelf -d dist/*/libskiko.so | grep NEEDED; else otool -L dist/*/libskiko.dylib; fi
+          ls -la dist/*/
+      - name: Smoke test (ctypes, like P/Invoke)
+        run: python3 skiko/clr/smoke.py "dist/${{ matrix.rid }}/libskiko.${{ matrix.ext }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libskiko-${{ matrix.rid }}
+          path: dist/${{ matrix.rid }}/
+
+  build-macos:
+    strategy:
+      matrix:
+        include:
+          - { os: macos, arch: arm64, runner: macos-15, rid: osx-arm64, ext: dylib }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang ninja-build cmake libfontconfig1-dev libgl-dev libegl-dev
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Install build dependencies (macOS)
+        if: matrix.os == 'macos'
+        run: brew install ninja || true
+      - name: Build libskiko
+        run: OUT_DIR="$PWD/dist/${{ matrix.rid }}" skiko/clr/build.sh ${{ matrix.os }} ${{ matrix.arch }}
+      - name: Linked libraries
+        run: |
+          if [ "${{ matrix.os }}" = linux ]; then ldd dist/*/libskiko.so; readelf -d dist/*/libskiko.so | grep NEEDED; else otool -L dist/*/libskiko.dylib; fi
+          ls -la dist/*/
+      - name: Smoke test (ctypes, like P/Invoke)
+        run: python3 skiko/clr/smoke.py "dist/${{ matrix.rid }}/libskiko.${{ matrix.ext }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libskiko-${{ matrix.rid }}
+          path: dist/${{ matrix.rid }}/
+
+  # Each OS publishes on its own, so Linux libraries are released even while a macOS runner is queued.
+  publish:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: libskiko-linux-*
+      - run: skiko/clr/publish.sh artifacts
+
+  publish-macos:
+    needs: build-macos
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: libskiko-osx-*
+      - run: skiko/clr/publish.sh artifacts

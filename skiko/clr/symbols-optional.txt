@@ -1,0 +1,1 @@
+# Symbols from symbols.txt that a platform may lack. Format: <all|linux|macos> <symbol>
