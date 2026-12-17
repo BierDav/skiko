@@ -6,7 +6,7 @@ This directory builds skiko's C-ABI bindings as one shared library that .NET loa
 |---|---|---|
 | linux-x64 | `libskiko.so` | ubuntu-latest |
 | linux-arm64 | `libskiko.so` | ubuntu-24.04-arm |
-| osx-arm64 | `libskiko.dylib` | macos-14 |
+| osx-arm64 | `libskiko.dylib` | macos-15 (macos-14 runners are retired) |
 | linux-arm (32-bit, Tizen) | `libskiko.so` | sibling workstream `skiko-native-arm32` (branch `clr/native-arm32`), same `build.sh` |
 
 It compiles the same C++ files that skiko's Kotlin/Native targets compile:

@@ -23,7 +23,7 @@ jobs:
         include:
           - { os: linux, arch: x64, runner: ubuntu-latest, rid: linux-x64, ext: so }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, rid: linux-arm64, ext: so }
-          - { os: macos, arch: arm64, runner: macos-14, rid: osx-arm64, ext: dylib }
+          - { os: macos, arch: arm64, runner: macos-15, rid: osx-arm64, ext: dylib }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
