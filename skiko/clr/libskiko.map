@@ -1,0 +1,9 @@
+/* Only skiko's C ABI is public; Skia, ICU, HarfBuzz, FreeType and libstdc++ stay internal. */
+{
+  global:
+    org_jetbrains_*;
+    skiko_*;
+    skia_mem*;
+  local:
+    *;
+};

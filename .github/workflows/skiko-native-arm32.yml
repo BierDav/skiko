@@ -1,0 +1,131 @@
+# libskiko.so for 32-bit ARM Linux (armv7-a hard-float, glibc, EGL + GLES): Samsung Tizen TVs,
+# loaded from a .NET TPK through P/Invoke. Cross-compiles Skia from source (skia-pack has no
+# linux-arm32 build), caches it, builds skiko's C-ABI bindings against it and publishes the .so
+# as an asset of the rolling prerelease ci-clr-native-arm32.
+name: skiko-native-arm32
+
+on:
+  push:
+    branches: [clr/native-arm32]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: skiko-native-arm32-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-arm32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      SYSROOT: ${{ github.workspace }}/_deps/sysroot-armhf
+      SKIA_DIST: ${{ github.workspace }}/_deps/skia-linux-arm32
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skia version
+        id: ver
+        run: |
+          v=$(sed -n 's/^dependencies.skia=//p' skiko/gradle.properties)
+          echo "skia=$v" >> "$GITHUB_OUTPUT"
+          echo "Skia $v"
+
+      - name: Restore Skia + sysroot cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: _deps
+          key: skia-linux-arm32-${{ steps.ver.outputs.skia }}-${{ hashFiles('skiko/clr/linux-arm32/make-sysroot.sh', 'skiko/clr/linux-arm32/build-skia.sh') }}
+
+      - name: Install cross toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm cmake ninja-build debootstrap file
+          clang --version
+
+      - name: Free disk space
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Build armhf sysroot (Debian bullseye, glibc 2.31)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo bash skiko/clr/linux-arm32/make-sysroot.sh "$SYSROOT"
+          sudo chown -R "$(id -u):$(id -g)" "$SYSROOT"
+          du -sh "$SYSROOT"
+
+      - name: Build Skia for linux-arm32
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          bash skiko/clr/linux-arm32/build-skia.sh "$RUNNER_TEMP/skia-work" "$SYSROOT" "$SKIA_DIST"
+          du -sh "$SKIA_DIST"
+
+      - name: Save Skia + sysroot cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: _deps
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Build libskiko.so
+        run: |
+          cmake -S skiko/clr -B build/arm32 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/skiko/clr/linux-arm32/toolchain.cmake" \
+            -DARM32_SYSROOT="$SYSROOT" \
+            -DSKIA_DIR="$SKIA_DIST" \
+            -DSKIA_LIB_DIR="$SKIA_DIST/out/Release-linux-arm"
+          cmake --build build/arm32 -j"$(nproc)"
+          llvm-strip --strip-unneeded build/arm32/libskiko.so
+          file build/arm32/libskiko.so
+          ls -la build/arm32/libskiko.so
+
+      - name: Inspect ABI (exports, needed libs, glibc versions, undefined symbols)
+        run: |
+          so=build/arm32/libskiko.so
+          llvm-readelf -d "$so" | grep -E 'NEEDED|SONAME'
+          echo "exported org_jetbrains_* functions: $(llvm-nm -D --defined-only "$so" | grep -c ' T org_jetbrains_')"
+          echo "max GLIBC symbol version: $(llvm-readelf -V "$so" | grep -oE 'GLIBC_[0-9.]+' | sort -t. -k2,2n -k3,3n -u | tail -1)"
+          llvm-nm -D --undefined-only "$so" | grep -v ' w ' > undefined.txt || true
+          echo "undefined dynamic symbols: $(wc -l < undefined.txt)"; head -100 undefined.txt
+          # Every symbol the Kotlin side declares must be exported.
+          grep -rhoE '@ExternalSymbolName\("[A-Za-z0-9_]+"\)' skiko/src | sed -E 's/.*\("([^"]+)"\)/\1/' | sort -u > declared.txt
+          llvm-nm -D --defined-only "$so" | awk '{print $3}' | sort -u > exported.txt
+          comm -23 declared.txt exported.txt > missing.txt || true
+          echo "declared: $(wc -l < declared.txt), missing: $(wc -l < missing.txt)"; head -50 missing.txt
+          {
+            echo "### libskiko.so linux-arm32"
+            echo "- Skia ${{ steps.ver.outputs.skia }}"
+            echo "- size: $(stat -c %s "$so") bytes"
+            echo "- declared C symbols: $(wc -l < declared.txt), missing from .so: $(wc -l < missing.txt)"
+            echo "- max GLIBC version: $(llvm-readelf -V "$so" | grep -oE 'GLIBC_[0-9.]+' | sort -t. -k2,2n -k3,3n -u | tail -1)"
+            echo '```'; llvm-readelf -d "$so" | grep NEEDED; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p dist
+          cp "$so" dist/libskiko-linux-arm32.so
+          cp missing.txt dist/libskiko-linux-arm32.missing-symbols.txt
+          tar -C "$(dirname "$SKIA_DIST")" -czf dist/skia-${{ steps.ver.outputs.skia }}-linux-arm32-Release.tar.gz "$(basename "$SKIA_DIST")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libskiko-linux-arm32
+          path: dist/libskiko-linux-arm32*
+
+      - name: Publish to release ci-clr-native-arm32
+        if: github.ref == 'refs/heads/clr/native-arm32'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=ci-clr-native-arm32
+          if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "CI: libskiko.so linux-arm32 (Tizen TV)" \
+              --notes "Rolling build of libskiko.so for armv7-a hard-float glibc (Samsung Tizen TVs) from branch clr/native-arm32."
+          fi
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber dist/*
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes "Rolling build of libskiko.so for armv7-a hard-float glibc (Samsung Tizen TVs) from branch clr/native-arm32. Latest: run ${{ github.run_number }}, commit $GITHUB_SHA, Skia ${{ steps.ver.outputs.skia }}."
