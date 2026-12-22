@@ -1,4 +1,4 @@
-# libskiko.so for 32-bit ARM Linux (armv7-a soft-float (armel), glibc, EGL + GLES): Samsung Tizen TVs,
+# libskiko.so for 32-bit ARM Linux (armel: armv7-a, soft-float calling convention, glibc, EGL + GLES): Samsung Tizen TVs,
 # loaded from a .NET TPK through P/Invoke. Cross-compiles Skia from source (skia-pack has no
 # linux-arm32 build), caches it, builds skiko's C-ABI bindings against it and publishes the .so
 # as an asset of the rolling prerelease ci-clr-native-arm32.
@@ -40,7 +40,8 @@ jobs:
       - name: Install cross toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld llvm cmake ninja-build debootstrap file
+          sudo apt-get install -y -qq clang lld llvm cmake ninja-build debootstrap file \
+            qemu-user libarchive-tools python3-pil
           clang --version
 
       - name: Free disk space
@@ -91,47 +92,46 @@ jobs:
           NM: llvm-nm
           CMAKE_ARGS: -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/skiko/clr/linux-arm32/toolchain.cmake -DARM32_SYSROOT=${{ env.SYSROOT }}
         run: |
-          set +e
-          bash skiko/clr/build.sh linux arm 2>&1 | tee build.log
-          rc=${PIPESTATUS[0]}
-          set -e
-          ls -la build/arm32 || true
-          test -f build/arm32/libskiko.so
-          echo "build.sh exit code: $rc (non-zero after a successful link means missing/unexpected exports)"
-          echo "BUILD_RC=$rc" >> "$GITHUB_ENV"
+          set -o pipefail
+          bash skiko/clr/build.sh linux arm 2>&1 | tee build.log   # fails on missing or unexpected exports
 
-      - name: Inspect ABI (needed libs, glibc versions, undefined symbols)
+      - name: Check the ABI (soft-float, needed libs, glibc version)
         run: |
+          set -o pipefail
           so=build/arm32/libskiko.so
-          cp "$so" build/arm32/libskiko.unstripped.so
           llvm-strip --strip-unneeded "$so"
           file "$so"
-          llvm-readelf -h "$so" | grep -E 'Class|Machine|Flags'
-          llvm-readelf -d "$so" | grep -E 'NEEDED|SONAME'
-          glibc_max=$(llvm-readelf -V "$so" | grep -oE 'GLIBC_[0-9.]+' | sort -t. -k2,2n -k3,3n -u | tail -1)
-          echo "max GLIBC symbol version: $glibc_max"
-          llvm-nm -D --undefined-only "$so" | awk '{print $NF}' | sort -u > undefined.txt
-          echo "undefined dynamic symbols: $(wc -l < undefined.txt)"; cat undefined.txt
-          {
-            echo "### libskiko.so linux-arm32"
-            echo "- Skia ${{ steps.ver.outputs.skia }}"
-            echo "- size (stripped): $(stat -c %s "$so") bytes"
-            echo "- exported symbols: $(wc -l < "$so.exports.txt" 2>/dev/null || echo '?'), check-exports exit code: $BUILD_RC"
-            echo "- max GLIBC version: $glibc_max"
-            echo '```'; llvm-readelf -d "$so" | grep NEEDED; echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          skiko/clr/linux-arm32/check-abi.sh "$so" 2>&1 | tee abi.txt
+
+      - name: Smoke test under qemu-arm (Debian armel, then Tizen 9.0's own glibc)
+        run: |
+          set -o pipefail
+          skiko/clr/linux-arm32/tizen-runtime.sh "$RUNNER_TEMP/tizen9"
+          for root in "$SYSROOT" "$RUNNER_TEMP/tizen9"; do
+            echo "== $root"
+            skiko/clr/linux-arm32/run-smoke.sh build/arm32/libskiko.so "$SYSROOT" "$root" "build/smoke/$(basename "$root")"
+          done 2>&1 | tee smoke.txt
+
+      - name: Collect the outputs
+        run: |
+          so=build/arm32/libskiko.so
           mkdir -p dist
-          cp "$so" dist/libskiko-linux-arm32.so
-          [ -f "$so.exports.txt" ] && cp "$so.exports.txt" dist/libskiko-linux-arm32.exports.txt
-          cp undefined.txt dist/libskiko-linux-arm32.undefined.txt
-          cp build.log dist/libskiko-linux-arm32.build.log
-          tar -C "$(dirname "$SKIA_DIST")" -czf dist/skia-${{ steps.ver.outputs.skia }}-linux-arm32-Release.tar.gz "$(basename "$SKIA_DIST")"
+          cp "$so" dist/libskiko-linux-armel.so
+          cp "$so.exports.txt" dist/libskiko-linux-armel.exports.txt
+          llvm-nm -D --undefined-only "$so" | awk '{print $NF}' | sort -u > dist/libskiko-linux-armel.undefined.txt
+          cp build.log dist/libskiko-linux-armel.build.log
+          tar -C "$(dirname "$SKIA_DIST")" -czf dist/skia-${{ steps.ver.outputs.skia }}-linux-armel-Release.tar.gz "$(basename "$SKIA_DIST")"
           ls -la dist
+          {
+            echo "### libskiko.so linux-armel"
+            echo "- Skia ${{ steps.ver.outputs.skia }}, $(stat -c %s "$so") bytes, $(wc -l < "$so.exports.txt") exported symbols"
+            echo '```'; cat abi.txt smoke.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libskiko-linux-arm32
-          path: dist/libskiko-linux-arm32*
+          name: libskiko-linux-armel
+          path: dist/libskiko-linux-armel*
 
       - name: Publish to release ci-clr-native-arm32
         if: github.ref == 'refs/heads/clr/native-arm32'
@@ -142,7 +142,7 @@ jobs:
           if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
               --title "CI: libskiko.so linux-arm32 (Tizen TV)" \
-              --notes "Rolling build of libskiko.so for armv7-a soft-float (armel) glibc (Samsung Tizen TVs) from branch clr/native-arm32."
+              --notes "Rolling build of libskiko.so for Samsung Tizen TVs (armel: armv7-a, soft-float calling convention, glibc) from branch clr/native-arm32."
           fi
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber dist/*
-          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes "Rolling build of libskiko.so for armv7-a soft-float (armel) glibc (Samsung Tizen TVs) from branch clr/native-arm32. Latest: run ${{ github.run_number }}, commit $GITHUB_SHA, Skia ${{ steps.ver.outputs.skia }}."
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes "Rolling build of libskiko.so for Samsung Tizen TVs (armel: armv7-a, soft-float calling convention, glibc) from branch clr/native-arm32. Latest: run ${{ github.run_number }}, commit $GITHUB_SHA, Skia ${{ steps.ver.outputs.skia }}."

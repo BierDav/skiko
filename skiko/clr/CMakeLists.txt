@@ -165,6 +165,7 @@ if(SKIKO_OS STREQUAL "linux")
   if(SKIKO_ARCH STREQUAL "arm")
     # The TV's libstdc++ may be older than the sysroot's; ship our own inside libskiko.so.
     target_link_options(skiko PRIVATE "-static-libstdc++")
+    target_sources(skiko PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux-arm32/armv7_atomics.c")
   endif()
   target_link_libraries(skiko PRIVATE
     "-Wl,--start-group" ${_skia_archives} "-Wl,--end-group"
