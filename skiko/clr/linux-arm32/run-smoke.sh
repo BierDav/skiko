@@ -11,7 +11,7 @@ fonts=$(realpath "$here/../../src/commonTest/resources/fonts/JetBrainsMono_2_304
 QEMU=${QEMU:-qemu-arm}
 mkdir -p "$out"
 "${CLANG:-clang}" --target=armv7a-linux-gnueabi --sysroot="$sysroot" -march=armv7-a -mfpu=neon -mfloat-abi=softfp \
-  -fuse-ld=lld -O1 -Wall -o "$out/smoke" "$here/smoke.c" -ldl -lm
+  -fuse-ld=lld -Wl,--dynamic-linker=/lib/ld-linux.so.3 -O1 -Wall -o "$out/smoke" "$here/smoke.c" -ldl -lm
 # Only the test font, so the result does not depend on the machine's fonts.
 printf '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>%s</dir><cachedir>%s</cachedir></fontconfig>\n' \
   "$fonts" "$out/fc-cache" > "$out/fonts.conf"

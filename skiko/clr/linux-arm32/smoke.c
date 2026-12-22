@@ -63,6 +63,7 @@ static void save(const char* prefix, const char* ext, const void* data, int size
 
 int main(int argc, char** argv) {
     if (argc != 4) return 2;
+    setvbuf(stdout, 0, _IOLBF, 0);  // keep the output if the library crashes
     printf("glibc %s\n", gnu_get_libc_version());
     lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!lib) { printf("FAIL dlopen: %s\n", dlerror()); return 1; }
