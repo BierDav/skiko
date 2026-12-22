@@ -8,6 +8,8 @@ if(NOT ARM32_SYSROOT)
   set(ARM32_SYSROOT "$ENV{ARM32_SYSROOT}")
 endif()
 set(CMAKE_SYSROOT "${ARM32_SYSROOT}")
+# CMake's compiler checks run in their own project, which does not see -D variables by default.
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ARM32_SYSROOT)
 
 set(CMAKE_C_COMPILER clang)
 set(CMAKE_CXX_COMPILER clang++)
