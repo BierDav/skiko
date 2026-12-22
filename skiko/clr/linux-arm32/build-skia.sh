@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cross-compiles JetBrains/skia (the m-version skiko pins in skiko/gradle.properties) for
-# 32-bit ARM Linux (armv7-a, NEON, hard-float, glibc) with clang, GLES + EGL, no X11, no Vulkan,
+# 32-bit ARM Linux (armv7-a, NEON, soft-float calling convention, glibc) with clang, GLES + EGL, no X11, no Vulkan,
 # bundled freetype/harfbuzz/icu/libpng/libjpeg/libwebp/zlib, plus the modules skiko needs
 # (skparagraph, skshaper, skunicode, svg, skottie, sksg, ...). Mirrors JetBrains/skia-pack's
 # script/build.py for Linux so headers, defines and ICU symbol renaming match what skiko expects.
@@ -16,7 +16,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SKIA_VERSION="${SKIA_VERSION:-$(sed -n 's/^dependencies.skia=//p' "$HERE/../../gradle.properties")}"
 COMMIT="$(echo "$SKIA_VERSION" | sed -E 's/^m[0-9]+-([0-9a-f]+).*/\1/')"
 CLANG="${CLANG:-clang}"
-TRIPLE=armv7a-linux-gnueabihf
+TRIPLE=armv7a-linux-gnueabi
 
 echo "Skia $SKIA_VERSION (commit $COMMIT) -> $DIST"
 mkdir -p "$WORK"
@@ -37,7 +37,7 @@ python3 bin/fetch-ninja
 NINJA="$(command -v ninja || echo third_party/ninja/ninja)"
 [ -x "$NINJA" ] || NINJA=third_party/ninja/ninja
 
-CROSS="\"--target=$TRIPLE\", \"--sysroot=$SYSROOT\", \"-march=armv7-a\", \"-mfpu=neon\", \"-mfloat-abi=hard\", \"-mthumb\""
+CROSS="\"--target=$TRIPLE\", \"--sysroot=$SYSROOT\", \"-march=armv7-a\", \"-mfpu=neon\", \"-mfloat-abi=softfp\", \"-mthumb\""
 ARGS=(
   'is_official_build=true'
   'is_debug=false'
@@ -70,16 +70,16 @@ ARGS=(
   "extra_asmflags=[$CROSS]"
   "extra_ldflags=[\"--target=$TRIPLE\", \"--sysroot=$SYSROOT\", \"-fuse-ld=lld\"]"
 )
-OUT=out/Release-linux-arm
+OUT=out/Release-linux-armel
 bin/gn gen "$OUT" --args="${ARGS[*]}"
 # -k 50: report many compile errors in one CI run instead of only the first.
 "$NINJA" -k 50 -C "$OUT" skia modules
 
-# Package the layout skiko's build expects from skia-pack: <dist>/out/Release-linux-arm/*.a plus headers.
+# Package the layout skiko's build expects from skia-pack: <dist>/out/Release-linux-armel/*.a plus headers.
 rm -rf "$DIST"
-mkdir -p "$DIST/out/Release-linux-arm"
-cp "$OUT"/*.a "$DIST/out/Release-linux-arm/"
-[ -f "$OUT/icudtl.dat" ] && cp "$OUT/icudtl.dat" "$DIST/out/Release-linux-arm/"
+mkdir -p "$DIST/out/Release-linux-armel"
+cp "$OUT"/*.a "$DIST/out/Release-linux-armel/"
+[ -f "$OUT/icudtl.dat" ] && cp "$OUT/icudtl.dat" "$DIST/out/Release-linux-armel/"
 {
   find include modules src third_party/icu -name '*.h'
   find third_party/externals/harfbuzz/src -maxdepth 1 -name '*.h'
@@ -88,4 +88,4 @@ cp "$OUT"/*.a "$DIST/out/Release-linux-arm/"
   find third_party/externals/libpng third_party/externals/zlib -maxdepth 1 -name '*.h'
 } | sort -u | tar -cf - -T - | tar -xf - -C "$DIST"
 echo "$SKIA_VERSION" > "$DIST/VERSION"
-ls -la "$DIST/out/Release-linux-arm"
+ls -la "$DIST/out/Release-linux-armel"

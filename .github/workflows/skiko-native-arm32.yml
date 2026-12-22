@@ -1,4 +1,4 @@
-# libskiko.so for 32-bit ARM Linux (armv7-a hard-float, glibc, EGL + GLES): Samsung Tizen TVs,
+# libskiko.so for 32-bit ARM Linux (armv7-a soft-float (armel), glibc, EGL + GLES): Samsung Tizen TVs,
 # loaded from a .NET TPK through P/Invoke. Cross-compiles Skia from source (skia-pack has no
 # linux-arm32 build), caches it, builds skiko's C-ABI bindings against it and publishes the .so
 # as an asset of the rolling prerelease ci-clr-native-arm32.
@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      SYSROOT: ${{ github.workspace }}/_deps/sysroot-armhf
-      SKIA_DIST: ${{ github.workspace }}/_deps/skia-linux-arm32
+      SYSROOT: ${{ github.workspace }}/_deps/sysroot-armel
+      SKIA_DIST: ${{ github.workspace }}/_deps/skia-linux-armel
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: _deps
-          key: skia-linux-arm32-${{ steps.ver.outputs.skia }}-${{ hashFiles('skiko/clr/linux-arm32/make-sysroot.sh', 'skiko/clr/linux-arm32/build-skia.sh') }}
+          key: skia-linux-armel-${{ steps.ver.outputs.skia }}-${{ hashFiles('skiko/clr/linux-arm32/make-sysroot.sh', 'skiko/clr/linux-arm32/build-skia.sh') }}
 
       - name: Install cross toolchain
         run: |
@@ -49,11 +49,11 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           df -h /
 
-      - name: Build armhf sysroot (Debian bullseye, glibc 2.31)
+      - name: Build armel sysroot (Debian bullseye, glibc 2.31)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo bash skiko/clr/linux-arm32/make-sysroot.sh "$SYSROOT"
-          sudo chown -R "$(id -u):$(id -g)" "$SYSROOT"
+          sudo chown -R "$(id -u):$(id -g)" _deps   # sudo created _deps as root
           du -sh "$SYSROOT"
 
       - name: Build Skia for linux-arm32
@@ -142,7 +142,7 @@ jobs:
           if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
               --title "CI: libskiko.so linux-arm32 (Tizen TV)" \
-              --notes "Rolling build of libskiko.so for armv7-a hard-float glibc (Samsung Tizen TVs) from branch clr/native-arm32."
+              --notes "Rolling build of libskiko.so for armv7-a soft-float (armel) glibc (Samsung Tizen TVs) from branch clr/native-arm32."
           fi
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber dist/*
-          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes "Rolling build of libskiko.so for armv7-a hard-float glibc (Samsung Tizen TVs) from branch clr/native-arm32. Latest: run ${{ github.run_number }}, commit $GITHUB_SHA, Skia ${{ steps.ver.outputs.skia }}."
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes "Rolling build of libskiko.so for armv7-a soft-float (armel) glibc (Samsung Tizen TVs) from branch clr/native-arm32. Latest: run ${{ github.run_number }}, commit $GITHUB_SHA, Skia ${{ steps.ver.outputs.skia }}."
