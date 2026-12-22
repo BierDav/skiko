@@ -20,7 +20,16 @@ PACKAGES="libc6-dev,linux-libc-dev,libstdc++-10-dev,libgcc-10-dev,libegl-dev,lib
 
 mkdir -p "$SYSROOT"
 # --foreign: only download + unpack, never execute ARM binaries.
-debootstrap --foreign --arch=armel --variant=minbase --include="$PACKAGES" "$SUITE" "$SYSROOT" "$MIRROR"
+# debootstrap may bind-mount the host's /dev nodes into the target and leave them mounted. A later
+# chown or rm of the sysroot would then change the host's devices, so give it its own mount namespace.
+unshare --mount --propagation private \
+  debootstrap --foreign --arch=armel --variant=minbase --include="$PACKAGES" "$SUITE" "$SYSROOT" "$MIRROR"
+if grep -qF " $(realpath "$SYSROOT")/" /proc/self/mountinfo; then
+  echo "error: something is still mounted below $SYSROOT" >&2
+  exit 1
+fi
+# A compiler needs no device nodes, and only root could restore them from the CI cache.
+rm -rf --one-file-system "$SYSROOT/dev"
 
 # The first stage only unpacks the base set; unpack every downloaded .deb so --include'd
 # development packages land in the tree as well.
